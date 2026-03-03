@@ -1,0 +1,5 @@
+{
+  "name": "Sirat-e-Mustaqeem Portal",
+  "description": "High School Management Portal with QR Attendance and Finance Tracking",
+  "requestFramePermissions": ["camera"]
+}
