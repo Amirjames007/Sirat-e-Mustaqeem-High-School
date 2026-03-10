@@ -98,7 +98,7 @@ export default function Login() {
         className="glass-card p-12 w-full max-w-[480px] relative z-10"
       >
         <div className="text-center mb-12" style={{ transform: "translateZ(80px)" }}>
-          <h1 className="text-5xl font-extrabold silver-text mb-3 tracking-tighter">Sirat-e-Mustaqeem</h1>
+          <h1 className="text-5xl font-extrabold silver-text mb-3 tracking-tighter">Public School</h1>
           <p className="text-slate-400 text-xs font-bold tracking-[0.3em] uppercase opacity-60">High School Management Portal</p>
         </div>
 

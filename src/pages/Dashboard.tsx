@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
-import { Users, UserCheck, DollarSign, BookOpen, Settings, LogOut, Plus, QrCode, Menu, X, ScanLine, CreditCard } from 'lucide-react';
+import { Users, UserCheck, DollarSign, BookOpen, Settings, LogOut, Plus, QrCode, Menu, X, ScanLine, CreditCard, Banknote } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
 import { QRCodeSVG } from 'qrcode.react';
 import { Scanner } from '@yudiel/react-qr-scanner';
@@ -13,11 +13,14 @@ export default function Dashboard() {
   const [users, setUsers] = useState<any[]>([]);
   const [classAttendance, setClassAttendance] = useState<any[]>([]);
   const [feesStatus, setFeesStatus] = useState<any[]>([]);
+  const [salariesStatus, setSalariesStatus] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('overview');
   const [showAddUser, setShowAddUser] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [viewingQR, setViewingQR] = useState<any>(null);
+  const [viewingHistory, setViewingHistory] = useState<any>(null);
+  const [userTransactions, setUserTransactions] = useState<any[]>([]);
   const [newUser, setNewUser] = useState({ role: 'student', name: '', class_name: 'Playgroup', monthly_fee: '', fixed_salary: '', withdrawal_pin: '', principal_pin: '' });
   const [generatedQR, setGeneratedQR] = useState<string | null>(null);
   
@@ -43,6 +46,7 @@ export default function Dashboard() {
     fetchUsers();
     fetchClassAttendance();
     fetchFeesStatus();
+    fetchSalariesStatus();
   }, [navigate]);
 
   useEffect(() => {
@@ -63,6 +67,17 @@ export default function Dashboard() {
       const userData = await res.json();
       if (res.ok) {
         setScannedUser(userData);
+        // Pre-fill amount based on role and status
+        if (userData.role === 'student') {
+          const remainingFee = Math.max(0, userData.monthly_fee - userData.feePaidThisMonth);
+          const remainingPF = Math.max(0, userData.expectedPaperFund - userData.paperFundPaid);
+          if (remainingFee > 0) setTransactionAmount(remainingFee.toString());
+          else if (remainingPF > 0) setTransactionAmount(remainingPF.toString());
+          else setTransactionAmount('');
+        } else {
+          const remainingSalary = Math.max(0, userData.fixed_salary - userData.salaryPaidThisMonth);
+          setTransactionAmount(remainingSalary > 0 ? remainingSalary.toString() : '');
+        }
       } else {
         setScanError(userData.error || 'User not found');
         setTimeout(() => setIsScanning(false), 2000);
@@ -120,6 +135,30 @@ export default function Dashboard() {
     });
     if (res.ok) {
       setFeesStatus(await res.json());
+    }
+  };
+
+  const fetchSalariesStatus = async () => {
+    const token = localStorage.getItem('token');
+    const res = await fetch('/api/salaries-status', {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    if (res.ok) {
+      setSalariesStatus(await res.json());
+    }
+  };
+
+  const fetchUserTransactions = async (userId: number) => {
+    const token = localStorage.getItem('token');
+    try {
+      const res = await fetch(`/api/users/${userId}/transactions`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (res.ok) {
+        setUserTransactions(await res.json());
+      }
+    } catch (error) {
+      console.error("Failed to fetch transactions:", error);
     }
   };
 
@@ -183,6 +222,8 @@ export default function Dashboard() {
       setWithdrawalPin('');
       handleScan(scannedUser.qr_code); // Refresh user data
       fetchDashboardData();
+      fetchSalariesStatus();
+      fetchFeesStatus();
     } else {
       alert(result.error);
     }
@@ -225,8 +266,11 @@ export default function Dashboard() {
   const unpaidPaperFund = Math.max(0, data.expectedPaperFund - data.paperFundCollected);
 
   return (
-    <div className="min-h-screen bg-[#0f172a] text-slate-300 font-sans flex overflow-hidden">
-      {/* Mobile Sidebar Overlay */}
+    <div className="min-h-screen bg-[#020617] text-slate-300 font-sans flex overflow-hidden">
+      <div className="absolute inset-0 z-0 pointer-events-none">
+        <div className="absolute top-[-10%] left-[-10%] w-[50%] h-[50%] bg-slate-500/5 rounded-full blur-[120px]"></div>
+        <div className="absolute bottom-[-10%] right-[-10%] w-[50%] h-[50%] bg-indigo-500/5 rounded-full blur-[120px]"></div>
+      </div>
       <AnimatePresence>
         {sidebarOpen && (
           <motion.div
@@ -245,7 +289,7 @@ export default function Dashboard() {
       >
         <div className="p-8 border-b border-white/5 flex justify-between items-center">
           <div>
-            <h2 className="text-2xl font-bold silver-text tracking-tighter">Sirat-e-Mustaqeem</h2>
+            <h2 className="text-2xl font-bold silver-text tracking-tighter">Public School</h2>
             <p className="text-[10px] text-slate-400 mt-1 uppercase tracking-[0.3em] font-bold opacity-70">Principal Portal</p>
           </div>
           <button onClick={() => setSidebarOpen(false)} className="lg:hidden text-slate-400 hover:text-white p-2 hover:bg-white/5 rounded-xl transition-colors">
@@ -259,13 +303,14 @@ export default function Dashboard() {
             { id: 'users', icon: <Users className="w-5 h-5" />, label: 'Enrollment' },
             { id: 'class_attendance', icon: <UserCheck className="w-5 h-5" />, label: 'Classwise Attendance' },
             { id: 'fees_status', icon: <DollarSign className="w-5 h-5" />, label: 'Fees Paid/Unpaid' },
+            { id: 'salaries', icon: <Banknote className="w-5 h-5" />, label: 'Salary Station' },
           ].map((item) => (
             <button
               key={item.id}
               onClick={() => { setActiveTab(item.id); setSidebarOpen(false); }}
-              className={`w-full flex items-center gap-4 px-5 py-4 rounded-2xl transition-all duration-500 group ${activeTab === item.id ? 'bg-indigo-600/20 text-indigo-400 border border-indigo-500/30 shadow-[0_0_20px_rgba(99,102,241,0.15)]' : 'hover:bg-white/5 text-slate-400 hover:text-white'}`}
+              className={`w-full flex items-center gap-4 px-5 py-4 rounded-2xl transition-all duration-500 group ${activeTab === item.id ? 'bg-slate-400/20 text-white border border-slate-400/30 shadow-[0_0_20px_rgba(255,255,255,0.05)]' : 'hover:bg-white/5 text-slate-400 hover:text-white'}`}
             >
-              <div className={`transition-transform duration-500 ${activeTab === item.id ? 'scale-110' : 'group-hover:scale-110'}`}>
+              <div className={`transition-transform duration-500 ${activeTab === item.id ? 'scale-110 text-slate-300' : 'group-hover:scale-110'}`}>
                 {item.icon}
               </div>
               <span className="font-bold text-sm tracking-wide">{item.label}</span>
@@ -299,7 +344,7 @@ export default function Dashboard() {
               whileHover={{ scale: 1.05 }}
               whileTap={{ scale: 0.95 }}
               onClick={() => handleToggleSetting('student_attendance')}
-              className={`px-5 py-2.5 rounded-2xl text-[10px] font-bold uppercase tracking-widest flex items-center gap-3 transition-all duration-500 border ${data.settings.student_attendance === 'true' ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30 shadow-[0_0_20px_rgba(16,185,129,0.1)]' : 'bg-red-500/10 text-red-400 border-red-500/30'}`}
+              className={`px-5 py-2.5 rounded-2xl text-[10px] font-bold uppercase tracking-widest flex items-center gap-3 transition-all duration-500 border ${data.settings.student_attendance === 'true' ? 'bg-slate-500/10 text-slate-300 border-slate-500/30 shadow-[0_0_20px_rgba(255,255,255,0.05)]' : 'bg-red-500/10 text-red-400 border-red-500/30'}`}
             >
               <UserCheck className="w-4 h-4" />
               Student Att: {data.settings.student_attendance === 'true' ? 'ON' : 'OFF'}
@@ -308,7 +353,7 @@ export default function Dashboard() {
               whileHover={{ scale: 1.05 }}
               whileTap={{ scale: 0.95 }}
               onClick={() => handleToggleSetting('staff_attendance')}
-              className={`px-5 py-2.5 rounded-2xl text-[10px] font-bold uppercase tracking-widest flex items-center gap-3 transition-all duration-500 border ${data.settings.staff_attendance === 'true' ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30 shadow-[0_0_20px_rgba(16,185,129,0.1)]' : 'bg-red-500/10 text-red-400 border-red-500/30'}`}
+              className={`px-5 py-2.5 rounded-2xl text-[10px] font-bold uppercase tracking-widest flex items-center gap-3 transition-all duration-500 border ${data.settings.staff_attendance === 'true' ? 'bg-slate-500/10 text-slate-300 border-slate-500/30 shadow-[0_0_20px_rgba(255,255,255,0.05)]' : 'bg-red-500/10 text-red-400 border-red-500/30'}`}
             >
               <Users className="w-4 h-4" />
               Staff Att: {data.settings.staff_attendance === 'true' ? 'ON' : 'OFF'}
@@ -317,7 +362,7 @@ export default function Dashboard() {
               whileHover={{ scale: 1.05 }}
               whileTap={{ scale: 0.95 }}
               onClick={() => handleToggleSetting('paper_fund')}
-              className={`px-5 py-2.5 rounded-2xl text-[10px] font-bold uppercase tracking-widest flex items-center gap-3 transition-all duration-500 border ${data.settings.paper_fund === 'true' ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30 shadow-[0_0_20px_rgba(16,185,129,0.1)]' : 'bg-red-500/10 text-red-400 border-red-500/30'}`}
+              className={`px-5 py-2.5 rounded-2xl text-[10px] font-bold uppercase tracking-widest flex items-center gap-3 transition-all duration-500 border ${data.settings.paper_fund === 'true' ? 'bg-slate-500/10 text-slate-300 border-slate-500/30 shadow-[0_0_20px_rgba(255,255,255,0.05)]' : 'bg-red-500/10 text-red-400 border-red-500/30'}`}
             >
               <BookOpen className="w-4 h-4" />
               Paper Fund: {data.settings.paper_fund === 'true' ? 'ON' : 'OFF'}
@@ -329,56 +374,69 @@ export default function Dashboard() {
           {activeTab === 'overview' && (
             <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-8">
               {/* Stats Grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 lg:gap-6">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4 lg:gap-6">
                 <motion.div whileHover={{ y: -10 }} className="glass-card p-8 relative overflow-hidden group">
-                  <div className="absolute top-0 right-0 w-32 h-32 bg-indigo-500/10 rounded-bl-full transition-all group-hover:bg-indigo-500/20"></div>
+                  <div className="absolute top-0 right-0 w-32 h-32 bg-slate-500/10 rounded-bl-full transition-all group-hover:bg-slate-500/20"></div>
                   <div className="flex items-center justify-between mb-6">
-                    <div className="p-4 rounded-2xl bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 shadow-[0_0_20px_rgba(99,102,241,0.1)]"><Users className="w-8 h-8" /></div>
+                    <div className="p-4 rounded-2xl bg-slate-500/10 text-slate-300 border border-slate-500/20 shadow-[0_0_20px_rgba(255,255,255,0.05)]"><Users className="w-8 h-8" /></div>
                   </div>
                   <h3 className="text-4xl font-extrabold text-white mb-2 tracking-tighter">{data.totalStudents}</h3>
                   <p className="text-[10px] text-slate-400 font-bold uppercase tracking-[0.2em] mb-4 opacity-70">Total Students</p>
                   <div className="flex gap-3 text-[10px] font-bold uppercase tracking-widest">
-                    <span className="text-emerald-400 bg-emerald-400/10 px-3 py-1.5 rounded-xl border border-emerald-500/20">Present: {data.studentsPresent}</span>
+                    <span className="text-slate-300 bg-slate-500/10 px-3 py-1.5 rounded-xl border border-slate-500/20">Present: {data.studentsPresent}</span>
                     <span className="text-red-400 bg-red-400/10 px-3 py-1.5 rounded-xl border border-red-500/20">Absent: {data.totalStudents - data.studentsPresent}</span>
                   </div>
                 </motion.div>
 
                 <motion.div whileHover={{ y: -10 }} className="glass-card p-8 relative overflow-hidden group">
-                  <div className="absolute top-0 right-0 w-32 h-32 bg-emerald-500/10 rounded-bl-full transition-all group-hover:bg-emerald-500/20"></div>
+                  <div className="absolute top-0 right-0 w-32 h-32 bg-slate-500/10 rounded-bl-full transition-all group-hover:bg-slate-500/20"></div>
                   <div className="flex items-center justify-between mb-6">
-                    <div className="p-4 rounded-2xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 shadow-[0_0_20px_rgba(16,185,129,0.1)]"><UserCheck className="w-8 h-8" /></div>
+                    <div className="p-4 rounded-2xl bg-slate-500/10 text-slate-300 border border-slate-500/20 shadow-[0_0_20px_rgba(255,255,255,0.05)]"><UserCheck className="w-8 h-8" /></div>
                   </div>
                   <h3 className="text-4xl font-extrabold text-white mb-2 tracking-tighter">{data.totalStaff}</h3>
                   <p className="text-[10px] text-slate-400 font-bold uppercase tracking-[0.2em] mb-4 opacity-70">Total Staff</p>
                   <div className="flex gap-3 text-[10px] font-bold uppercase tracking-widest">
-                    <span className="text-emerald-400 bg-emerald-400/10 px-3 py-1.5 rounded-xl border border-emerald-500/20">Present: {data.staffPresent}</span>
+                    <span className="text-slate-300 bg-slate-500/10 px-3 py-1.5 rounded-xl border border-slate-500/20">Present: {data.staffPresent}</span>
                     <span className="text-red-400 bg-red-400/10 px-3 py-1.5 rounded-xl border border-red-500/20">Absent: {data.totalStaff - data.staffPresent}</span>
                   </div>
                 </motion.div>
 
                 <motion.div whileHover={{ y: -10 }} className="glass-card p-8 relative overflow-hidden group">
-                  <div className="absolute top-0 right-0 w-32 h-32 bg-blue-500/10 rounded-bl-full transition-all group-hover:bg-blue-500/20"></div>
+                  <div className="absolute top-0 right-0 w-32 h-32 bg-slate-500/10 rounded-bl-full transition-all group-hover:bg-slate-500/20"></div>
                   <div className="flex items-center justify-between mb-6">
-                    <div className="p-4 rounded-2xl bg-blue-500/10 text-blue-400 border border-blue-500/20 shadow-[0_0_20px_rgba(59,130,246,0.1)]"><DollarSign className="w-8 h-8" /></div>
+                    <div className="p-4 rounded-2xl bg-slate-500/10 text-slate-300 border border-slate-500/20 shadow-[0_0_20px_rgba(255,255,255,0.05)]"><DollarSign className="w-8 h-8" /></div>
                   </div>
-                  <h3 className="text-4xl font-extrabold text-white mb-2 tracking-tighter">${data.totalExpectedFees}</h3>
+                  <h3 className="text-4xl font-extrabold text-white mb-2 tracking-tighter">PKR {data.totalExpectedFees}</h3>
                   <p className="text-[10px] text-slate-400 font-bold uppercase tracking-[0.2em] mb-4 opacity-70">Expected Fees</p>
                   <div className="flex gap-3 text-[10px] font-bold uppercase tracking-widest">
-                    <span className="text-emerald-400 bg-emerald-400/10 px-3 py-1.5 rounded-xl border border-emerald-500/20">Paid: ${data.feesCollected}</span>
-                    <span className="text-red-400 bg-red-400/10 px-3 py-1.5 rounded-xl border border-red-500/20">Unpaid: ${unpaidFees}</span>
+                    <span className="text-slate-300 bg-slate-500/10 px-3 py-1.5 rounded-xl border border-slate-500/20">Paid: PKR {data.feesCollected}</span>
+                    <span className="text-red-400 bg-red-400/10 px-3 py-1.5 rounded-xl border border-red-500/20">Unpaid: PKR {unpaidFees}</span>
                   </div>
                 </motion.div>
 
                 <motion.div whileHover={{ y: -10 }} className="glass-card p-8 relative overflow-hidden group">
-                  <div className="absolute top-0 right-0 w-32 h-32 bg-amber-500/10 rounded-bl-full transition-all group-hover:bg-amber-500/20"></div>
+                  <div className="absolute top-0 right-0 w-32 h-32 bg-slate-500/10 rounded-bl-full transition-all group-hover:bg-slate-500/20"></div>
                   <div className="flex items-center justify-between mb-6">
-                    <div className="p-4 rounded-2xl bg-amber-500/10 text-amber-400 border border-amber-500/20 shadow-[0_0_20px_rgba(245,158,11,0.1)]"><BookOpen className="w-8 h-8" /></div>
+                    <div className="p-4 rounded-2xl bg-slate-500/10 text-slate-300 border border-slate-500/20 shadow-[0_0_20px_rgba(255,255,255,0.05)]"><BookOpen className="w-8 h-8" /></div>
                   </div>
-                  <h3 className="text-4xl font-extrabold text-white mb-2 tracking-tighter">${data.expectedPaperFund}</h3>
+                  <h3 className="text-4xl font-extrabold text-white mb-2 tracking-tighter">PKR {data.expectedPaperFund}</h3>
                   <p className="text-[10px] text-slate-400 font-bold uppercase tracking-[0.2em] mb-4 opacity-70">Expected Paper Fund</p>
                   <div className="flex gap-3 text-[10px] font-bold uppercase tracking-widest">
-                    <span className="text-emerald-400 bg-emerald-400/10 px-3 py-1.5 rounded-xl border border-emerald-500/20">Paid: ${data.paperFundCollected}</span>
-                    <span className="text-red-400 bg-red-400/10 px-3 py-1.5 rounded-xl border border-red-500/20">Unpaid: ${unpaidPaperFund}</span>
+                    <span className="text-slate-300 bg-slate-500/10 px-3 py-1.5 rounded-xl border border-slate-500/20">Paid: PKR {data.paperFundCollected}</span>
+                    <span className="text-red-400 bg-red-400/10 px-3 py-1.5 rounded-xl border border-red-500/20">Unpaid: PKR {unpaidPaperFund}</span>
+                  </div>
+                </motion.div>
+
+                <motion.div whileHover={{ y: -10 }} className="glass-card p-8 relative overflow-hidden group">
+                  <div className="absolute top-0 right-0 w-32 h-32 bg-slate-500/10 rounded-bl-full transition-all group-hover:bg-slate-500/20"></div>
+                  <div className="flex items-center justify-between mb-6">
+                    <div className="p-4 rounded-2xl bg-slate-500/10 text-slate-300 border border-slate-500/20 shadow-[0_0_20px_rgba(255,255,255,0.05)]"><Banknote className="w-8 h-8" /></div>
+                  </div>
+                  <h3 className="text-4xl font-extrabold text-white mb-2 tracking-tighter">PKR {salariesStatus.reduce((acc, s) => acc + s.fixedSalary, 0)}</h3>
+                  <p className="text-[10px] text-slate-400 font-bold uppercase tracking-[0.2em] mb-4 opacity-70">Total Staff Salaries</p>
+                  <div className="flex gap-3 text-[10px] font-bold uppercase tracking-widest">
+                    <span className="text-slate-300 bg-slate-500/10 px-3 py-1.5 rounded-xl border border-slate-500/20">Paid: PKR {data.salariesPaid}</span>
+                    <span className="text-red-400 bg-red-400/10 px-3 py-1.5 rounded-xl border border-red-500/20">Unpaid: PKR {Math.max(0, salariesStatus.reduce((acc, s) => acc + s.fixedSalary, 0) - data.salariesPaid)}</span>
                   </div>
                 </motion.div>
               </div>
@@ -456,6 +514,7 @@ export default function Dashboard() {
                         fetchUsers();
                         fetchClassAttendance();
                         fetchFeesStatus();
+                        fetchSalariesStatus();
                       }
                     }}
                     className="glass-button bg-emerald-600/80 hover:bg-emerald-500 text-xs py-2 px-4 flex items-center gap-2 group"
@@ -641,7 +700,18 @@ export default function Dashboard() {
 
               {scannedUser && (
                 <div className="bg-slate-800 p-6 rounded-2xl border border-slate-700 shadow-lg space-y-6">
-                  <h2 className="text-xl font-bold text-white border-b border-slate-700 pb-4">User Dashboard</h2>
+                  <div className="flex justify-between items-center border-b border-slate-700 pb-4">
+                    <h2 className="text-xl font-bold text-white">User Dashboard</h2>
+                    <button 
+                      onClick={() => {
+                        setViewingHistory(scannedUser);
+                        fetchUserTransactions(scannedUser.id);
+                      }}
+                      className="text-xs bg-indigo-600/20 hover:bg-indigo-600/40 text-indigo-400 px-3 py-1 rounded-lg border border-indigo-500/20 transition-colors flex items-center gap-1"
+                    >
+                      <CreditCard className="w-3 h-3" /> View History
+                    </button>
+                  </div>
                   
                   <div className="grid grid-cols-2 gap-4">
                     <div className="bg-slate-900 p-4 rounded-xl border border-slate-700">
@@ -654,26 +724,26 @@ export default function Dashboard() {
                       <>
                         <div className="bg-slate-900 p-4 rounded-xl border border-slate-700">
                           <p className="text-sm text-slate-400 mb-1">Monthly Fee</p>
-                          <p className="font-bold text-white">${scannedUser.monthly_fee}</p>
+                          <p className="font-bold text-white">PKR {scannedUser.monthly_fee}</p>
                         </div>
                         <div className="bg-slate-900 p-4 rounded-xl border border-slate-700">
                           <p className="text-sm text-slate-400 mb-1">Fee Paid This Month</p>
-                          <p className="font-bold text-emerald-400">${scannedUser.feePaidThisMonth}</p>
+                          <p className="font-bold text-emerald-400">PKR {scannedUser.feePaidThisMonth}</p>
                         </div>
                         <div className="bg-slate-900 p-4 rounded-xl border border-slate-700">
                           <p className="text-sm text-slate-400 mb-1">Paper Fund Paid</p>
-                          <p className="font-bold text-blue-400">${scannedUser.paperFundPaid}</p>
+                          <p className="font-bold text-blue-400">PKR {scannedUser.paperFundPaid}</p>
                         </div>
                       </>
                     ) : (
                       <>
                         <div className="bg-slate-900 p-4 rounded-xl border border-slate-700">
                           <p className="text-sm text-slate-400 mb-1">Fixed Salary</p>
-                          <p className="font-bold text-white">${scannedUser.fixed_salary}</p>
+                          <p className="font-bold text-white">PKR {scannedUser.fixed_salary}</p>
                         </div>
                         <div className="bg-slate-900 p-4 rounded-xl border border-slate-700">
                           <p className="text-sm text-slate-400 mb-1">Salary Paid This Month</p>
-                          <p className="font-bold text-emerald-400">${scannedUser.salaryPaidThisMonth}</p>
+                          <p className="font-bold text-emerald-400">PKR {scannedUser.salaryPaidThisMonth}</p>
                         </div>
                       </>
                     )}
@@ -685,7 +755,7 @@ export default function Dashboard() {
                     </h3>
                     <div className="space-y-4">
                       <div>
-                        <label className="block text-sm font-medium text-slate-300 mb-1">Amount ($)</label>
+                        <label className="block text-sm font-medium text-slate-300 mb-1">Amount (PKR)</label>
                         <input type="number" value={transactionAmount} onChange={(e) => setTransactionAmount(e.target.value)} className="w-full bg-slate-900 border border-slate-700 rounded-lg py-2 px-4 text-white focus:ring-2 focus:ring-indigo-500 outline-none" placeholder="0.00" />
                       </div>
                       <div>
@@ -703,15 +773,15 @@ export default function Dashboard() {
                       <div className="flex gap-4 pt-2">
                         {scannedUser.role === 'student' ? (
                           <>
-                            <button onClick={() => handleTransaction('fee')} className="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-2 px-4 rounded-lg transition-colors">
+                            <button onClick={() => handleTransaction('fee')} className="flex-1 glass-button-silver py-2 px-4">
                               Submit Fee
                             </button>
-                            <button onClick={() => handleTransaction('paper_fund')} className="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-lg transition-colors">
+                            <button onClick={() => handleTransaction('paper_fund')} className="flex-1 bg-slate-700 hover:bg-slate-600 text-white font-medium py-2 px-4 rounded-2xl transition-all border border-white/5">
                               Submit Paper Fund
                             </button>
                           </>
                         ) : (
-                          <button onClick={() => handleTransaction('salary')} className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-medium py-2 px-4 rounded-lg transition-colors">
+                          <button onClick={() => handleTransaction('salary')} className="w-full glass-button-silver py-2 px-4">
                             Pay Salary
                           </button>
                         )}
@@ -738,10 +808,10 @@ export default function Dashboard() {
                 
                 return (
                   <div key={group.title} className="mb-8">
-                    <h3 className="text-xl font-bold text-indigo-400 mb-4 border-b border-slate-700 pb-2">{group.title}</h3>
+                    <h3 className="text-xl font-bold silver-text mb-4 border-b border-white/10 pb-2">{group.title}</h3>
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                       {groupData.map((cls, i) => (
-                        <div key={i} className="bg-slate-800 p-6 rounded-2xl border border-slate-700 shadow-lg">
+                        <div key={i} className="glass-card p-6 border-slate-400/10">
                           <h4 className="text-lg font-bold text-white mb-4">{cls.className}</h4>
                           <div className="space-y-3">
                             <div className="flex justify-between items-center">
@@ -750,15 +820,15 @@ export default function Dashboard() {
                             </div>
                             <div className="flex justify-between items-center">
                               <span className="text-slate-400">Present</span>
-                              <span className="font-bold text-emerald-400 bg-emerald-400/10 px-2 py-0.5 rounded">{cls.present}</span>
+                              <span className="font-bold text-slate-300 bg-slate-500/10 px-2 py-0.5 rounded">{cls.present}</span>
                             </div>
                             <div className="flex justify-between items-center">
                               <span className="text-slate-400">Absent</span>
                               <span className="font-bold text-red-400 bg-red-400/10 px-2 py-0.5 rounded">{cls.absent}</span>
                             </div>
                           </div>
-                          <div className="mt-4 w-full bg-slate-900 rounded-full h-2 overflow-hidden">
-                            <div className="bg-emerald-500 h-full" style={{ width: `${cls.total > 0 ? (cls.present / cls.total) * 100 : 0}%` }}></div>
+                          <div className="mt-4 w-full bg-black/20 rounded-full h-2 overflow-hidden">
+                            <div className="bg-slate-400 h-full" style={{ width: `${cls.total > 0 ? (cls.present / cls.total) * 100 : 0}%` }}></div>
                           </div>
                         </div>
                       ))}
@@ -773,19 +843,94 @@ export default function Dashboard() {
             </motion.div>
           )}
 
+          {activeTab === 'salaries' && (
+            <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="glass-card p-8">
+              <div className="flex justify-between items-center mb-8">
+                <div>
+                  <h2 className="text-2xl font-bold text-white tracking-tight">Salary Station</h2>
+                  <p className="text-slate-400 text-sm mt-1">Manage and track staff salary payments for the current month.</p>
+                </div>
+                <div className="flex gap-4">
+                  <div className="px-4 py-2 bg-slate-500/10 border border-slate-500/20 rounded-xl">
+                    <p className="text-[10px] text-slate-300 font-bold uppercase tracking-widest mb-1">Total Paid</p>
+                    <p className="text-lg font-bold text-white">PKR {salariesStatus.reduce((acc, s) => acc + s.paidThisMonth, 0)}</p>
+                  </div>
+                  <div className="px-4 py-2 bg-red-500/10 border border-red-500/20 rounded-xl">
+                    <p className="text-[10px] text-red-400 font-bold uppercase tracking-widest mb-1">Remaining</p>
+                    <p className="text-lg font-bold text-white">PKR {salariesStatus.reduce((acc, s) => acc + Math.max(0, s.fixedSalary - s.paidThisMonth), 0)}</p>
+                  </div>
+                </div>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-white/10">
+                      <th className="p-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">Staff Member</th>
+                      <th className="p-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">Role</th>
+                      <th className="p-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">Fixed Salary</th>
+                      <th className="p-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">Paid This Month</th>
+                      <th className="p-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">Status</th>
+                      <th className="p-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {salariesStatus.map((staff) => (
+                      <tr key={staff.id} className="border-b border-slate-700/50 hover:bg-slate-700/20 transition-colors">
+                        <td className="p-4 font-medium text-white">{staff.name}</td>
+                        <td className="p-4 text-sm text-slate-400 capitalize">{staff.role.replace('_', ' ')}</td>
+                        <td className="p-4 text-sm text-slate-300">PKR {staff.fixedSalary}</td>
+                        <td className="p-4 text-sm text-slate-300">PKR {staff.paidThisMonth}</td>
+                        <td className="p-4">
+                          <span className={`px-2 py-1 rounded-md text-xs font-medium ${staff.status === 'Paid' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-red-500/20 text-red-400'}`}>
+                            {staff.status}
+                          </span>
+                        </td>
+                        <td className="p-4">
+                          <div className="flex items-center gap-4">
+                            <button 
+                              onClick={() => {
+                                setScannedUser(staff);
+                                setTransactionAmount(Math.max(0, staff.fixedSalary - staff.paidThisMonth).toString());
+                                setActiveTab('scanner');
+                                alert(`Processing salary for ${staff.name}. Please enter the PINs to complete.`);
+                              }}
+                              className="text-indigo-400 hover:text-indigo-300 text-sm font-bold flex items-center gap-1"
+                            >
+                              <ScanLine className="w-4 h-4" /> Pay Salary
+                            </button>
+                            <button 
+                              onClick={() => {
+                                setViewingHistory(staff);
+                                fetchUserTransactions(staff.id);
+                              }}
+                              className="p-2 bg-indigo-600/20 hover:bg-indigo-600/40 rounded-lg text-indigo-400 transition-colors"
+                              title="View Financial History"
+                            >
+                              <CreditCard className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </motion.div>
+          )}
+
           {activeTab === 'users' && (
             <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
               <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
                 <h2 className="text-2xl font-bold text-white">Manage Users</h2>
-                <button onClick={() => setShowAddUser(true)} className="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg font-medium flex items-center gap-2 transition-colors">
+                <button onClick={() => setShowAddUser(true)} className="glass-button-silver py-2 px-4 flex items-center gap-2">
                   <Plus className="w-5 h-5" /> Add User
                 </button>
               </div>
 
-              <div className="bg-slate-800 rounded-2xl border border-slate-700 overflow-x-auto shadow-lg">
+              <div className="glass-card overflow-x-auto">
                 <table className="w-full text-left border-collapse min-w-[600px]">
                   <thead>
-                    <tr className="bg-slate-900/50 border-b border-slate-700">
+                    <tr className="bg-white/5 border-b border-white/10">
                       <th className="p-4 font-semibold text-slate-300">Name</th>
                       <th className="p-4 font-semibold text-slate-300">Role & Class</th>
                       <th className="p-4 font-semibold text-slate-300">Financials</th>
@@ -806,17 +951,29 @@ export default function Dashboard() {
                           </div>
                         </td>
                         <td className="p-4 text-sm text-slate-300">
-                          {user.role === 'student' ? `Fee: $${user.monthly_fee}` : `Salary: $${user.fixed_salary}`}
+                          {user.role === 'student' ? `Fee: PKR ${user.monthly_fee}` : `Salary: PKR ${user.fixed_salary}`}
                         </td>
                         <td className="p-4 text-sm text-slate-400">{new Date(user.created_at).toLocaleDateString()}</td>
                         <td className="p-4">
-                          <button 
-                            onClick={() => setViewingQR(user)}
-                            className="p-2 bg-slate-700 hover:bg-slate-600 rounded-lg text-slate-300 transition-colors"
-                            title="View QR Code"
-                          >
-                            <QrCode className="w-4 h-4" />
-                          </button>
+                          <div className="flex items-center gap-2">
+                            <button 
+                              onClick={() => setViewingQR(user)}
+                              className="p-2 bg-slate-700 hover:bg-slate-600 rounded-lg text-slate-300 transition-colors"
+                              title="View QR Code"
+                            >
+                              <QrCode className="w-4 h-4" />
+                            </button>
+                            <button 
+                              onClick={() => {
+                                setViewingHistory(user);
+                                fetchUserTransactions(user.id);
+                              }}
+                              className="p-2 bg-indigo-600/20 hover:bg-indigo-600/40 rounded-lg text-indigo-400 transition-colors"
+                              title="View Financial History"
+                            >
+                              <CreditCard className="w-4 h-4" />
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -829,15 +986,17 @@ export default function Dashboard() {
           {activeTab === 'fees_status' && (
             <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
               <h2 className="text-2xl font-bold text-white mb-6">Fees Paid/Unpaid Status</h2>
-              <div className="bg-slate-800 rounded-2xl border border-slate-700 overflow-x-auto shadow-lg">
+              <div className="glass-card overflow-x-auto">
                 <table className="w-full text-left border-collapse min-w-[600px]">
                   <thead>
-                    <tr className="bg-slate-900/50 border-b border-slate-700">
+                    <tr className="bg-white/5 border-b border-white/10">
                       <th className="p-4 font-semibold text-slate-300">Student Name</th>
                       <th className="p-4 font-semibold text-slate-300">Class</th>
                       <th className="p-4 font-semibold text-slate-300">Monthly Fee</th>
-                      <th className="p-4 font-semibold text-slate-300">Paid This Month</th>
-                      <th className="p-4 font-semibold text-slate-300">Status</th>
+                      <th className="p-4 font-semibold text-slate-300">Fee Status</th>
+                      <th className="p-4 font-semibold text-slate-300">Paper Fund</th>
+                      <th className="p-4 font-semibold text-slate-300">PF Status</th>
+                      <th className="p-4 font-semibold text-slate-300">Actions</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -845,18 +1004,35 @@ export default function Dashboard() {
                       <tr key={student.id} className="border-b border-slate-700/50 hover:bg-slate-700/20 transition-colors">
                         <td className="p-4 font-medium text-white">{student.name}</td>
                         <td className="p-4 text-sm text-slate-400">{student.className}</td>
-                        <td className="p-4 text-sm text-slate-300">${student.monthlyFee}</td>
-                        <td className="p-4 text-sm text-slate-300">${student.paidThisMonth}</td>
+                        <td className="p-4 text-sm text-slate-300">PKR {student.monthlyFee}</td>
                         <td className="p-4">
-                          <span className={`px-2 py-1 rounded-md text-xs font-medium ${student.status === 'Paid' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-red-500/20 text-red-400'}`}>
-                            {student.status}
+                          <span className={`px-2 py-1 rounded-md text-xs font-medium ${student.feeStatus === 'Paid' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-red-500/20 text-red-400'}`}>
+                            {student.feeStatus}
                           </span>
+                        </td>
+                        <td className="p-4 text-sm text-slate-300">PKR {student.paperFundPaid} / {student.expectedPaperFund}</td>
+                        <td className="p-4">
+                          <span className={`px-2 py-1 rounded-md text-xs font-medium ${student.paperFundStatus === 'Paid' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-red-500/20 text-red-400'}`}>
+                            {student.paperFundStatus}
+                          </span>
+                        </td>
+                        <td className="p-4">
+                          <button 
+                            onClick={() => {
+                              setViewingHistory(student);
+                              fetchUserTransactions(student.id);
+                            }}
+                            className="p-2 bg-indigo-600/20 hover:bg-indigo-600/40 rounded-lg text-indigo-400 transition-colors"
+                            title="View Financial History"
+                          >
+                            <CreditCard className="w-4 h-4" />
+                          </button>
                         </td>
                       </tr>
                     ))}
                     {feesStatus.length === 0 && (
                       <tr>
-                        <td colSpan={5} className="p-4 text-center text-slate-400">No fee data available.</td>
+                        <td colSpan={7} className="p-4 text-center text-slate-400">No fee data available.</td>
                       </tr>
                     )}
                   </tbody>
@@ -868,18 +1044,71 @@ export default function Dashboard() {
           {/* View QR Modal */}
           <AnimatePresence>
             {viewingQR && (
-              <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-                <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }} className="bg-slate-800 p-8 rounded-2xl shadow-2xl w-full max-w-sm border border-slate-700 text-center relative">
+              <div className="fixed inset-0 bg-black/80 backdrop-blur-xl flex items-center justify-center z-50 p-4">
+                <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }} className="glass-card p-8 w-full max-w-sm text-center relative">
                   <button onClick={() => setViewingQR(null)} className="absolute top-4 right-4 text-slate-400 hover:text-white">
                     <X className="w-5 h-5" />
                   </button>
-                  <h3 className="text-xl font-bold text-white mb-2">{viewingQR.name}'s ID</h3>
+                  <h3 className="text-xl font-bold silver-text mb-2">{viewingQR.name}'s ID</h3>
                   <p className="text-slate-400 mb-6 text-sm capitalize">{viewingQR.role.replace('_', ' ')} ID Card QR</p>
-                  <div className="bg-white p-4 rounded-xl inline-block mb-6">
+                  <div className="bg-white p-4 rounded-xl inline-block mb-6 shadow-[0_0_30px_rgba(255,255,255,0.1)]">
                     <QRCodeSVG value={viewingQR.qr_code} size={200} />
                   </div>
-                  <button onClick={() => setViewingQR(null)} className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-2 px-4 rounded-lg transition-colors">
+                  <button onClick={() => setViewingQR(null)} className="w-full glass-button-silver py-2 px-4">
                     Done
+                  </button>
+                </motion.div>
+              </div>
+            )}
+          </AnimatePresence>
+
+          {/* View History Modal */}
+          <AnimatePresence>
+            {viewingHistory && (
+              <div className="fixed inset-0 bg-black/80 backdrop-blur-xl flex items-center justify-center z-50 p-4">
+                <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }} className="glass-card p-8 w-full max-w-2xl relative flex flex-col max-h-[80vh]">
+                  <button onClick={() => setViewingHistory(null)} className="absolute top-4 right-4 text-slate-400 hover:text-white">
+                    <X className="w-5 h-5" />
+                  </button>
+                  <h3 className="text-2xl font-bold silver-text mb-2">Financial Records</h3>
+                  <p className="text-slate-400 mb-6 text-sm">Payment history for <span className="text-white font-bold">{viewingHistory.name}</span></p>
+                  
+                  <div className="overflow-y-auto flex-1 custom-scrollbar pr-2">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="border-b border-white/10">
+                          <th className="p-3 text-[10px] font-bold text-slate-400 uppercase tracking-widest">Date</th>
+                          <th className="p-3 text-[10px] font-bold text-slate-400 uppercase tracking-widest">Type</th>
+                          <th className="p-3 text-[10px] font-bold text-slate-400 uppercase tracking-widest">Amount</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {userTransactions.map((tx) => (
+                          <tr key={tx.id} className="border-b border-white/5 hover:bg-white/5 transition-colors">
+                            <td className="p-3 text-sm text-slate-300">{new Date(tx.date).toLocaleDateString()}</td>
+                            <td className="p-3 text-sm">
+                              <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-tighter ${
+                                tx.type === 'fee' ? 'bg-blue-500/20 text-blue-400' : 
+                                tx.type === 'salary' ? 'bg-emerald-500/20 text-emerald-400' : 
+                                'bg-amber-500/20 text-amber-400'
+                              }`}>
+                                {tx.type.replace('_', ' ')}
+                              </span>
+                            </td>
+                            <td className="p-3 text-sm font-bold text-white">PKR {tx.amount}</td>
+                          </tr>
+                        ))}
+                        {userTransactions.length === 0 && (
+                          <tr>
+                            <td colSpan={3} className="p-8 text-center text-slate-500 italic">No transactions found.</td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                  
+                  <button onClick={() => setViewingHistory(null)} className="mt-6 w-full glass-button-silver py-2 px-4">
+                    Close Records
                   </button>
                 </motion.div>
               </div>
@@ -925,13 +1154,13 @@ export default function Dashboard() {
                         
                         {newUser.role === 'student' ? (
                           <div>
-                            <label className="block text-sm font-medium text-slate-300 mb-1">Monthly Fee ($)</label>
+                            <label className="block text-sm font-medium text-slate-300 mb-1">Monthly Fee (PKR)</label>
                             <input type="number" required value={newUser.monthly_fee} onChange={(e) => setNewUser({...newUser, monthly_fee: e.target.value})} className="w-full bg-slate-900 border border-slate-700 rounded-lg py-2 px-4 text-white focus:ring-2 focus:ring-indigo-500 outline-none" />
                           </div>
                         ) : (
                           <>
                             <div>
-                              <label className="block text-sm font-medium text-slate-300 mb-1">Fixed Salary ($)</label>
+                              <label className="block text-sm font-medium text-slate-300 mb-1">Fixed Salary (PKR)</label>
                               <input type="number" required value={newUser.fixed_salary} onChange={(e) => setNewUser({...newUser, fixed_salary: e.target.value})} className="w-full bg-slate-900 border border-slate-700 rounded-lg py-2 px-4 text-white focus:ring-2 focus:ring-indigo-500 outline-none" />
                             </div>
                             <div>

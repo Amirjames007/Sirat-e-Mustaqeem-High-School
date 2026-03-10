@@ -30,8 +30,8 @@
 
 @layer components {
   .glass-card {
-    @apply bg-white/[0.03] backdrop-blur-[32px] border border-white/[0.12] rounded-[2.5rem] shadow-[0_20px_50px_rgba(0,0,0,0.3)];
-    background-image: radial-gradient(circle at top left, rgba(255, 255, 255, 0.08) 0%, transparent 40%);
+    @apply bg-slate-400/[0.03] backdrop-blur-[32px] border border-slate-400/[0.15] rounded-[2.5rem] shadow-[0_20px_50px_rgba(0,0,0,0.3)];
+    background-image: radial-gradient(circle at top left, rgba(255, 255, 255, 0.1) 0%, transparent 40%);
     position: relative;
     overflow: hidden;
   }
@@ -43,13 +43,13 @@
     left: 0;
     right: 0;
     height: 1px;
-    background: linear-gradient(to right, transparent, rgba(255, 255, 255, 0.4), transparent);
+    background: linear-gradient(to right, transparent, rgba(255, 255, 255, 0.6), transparent);
     pointer-events: none;
   }
   
   .glass-card-silver {
-    @apply bg-slate-400/[0.05] backdrop-blur-[40px] border border-slate-400/[0.2] rounded-[2.5rem] shadow-[0_20px_50px_rgba(0,0,0,0.4)];
-    background-image: radial-gradient(circle at top left, rgba(206, 212, 218, 0.15) 0%, transparent 40%);
+    @apply bg-slate-200/[0.08] backdrop-blur-[40px] border border-slate-200/[0.25] rounded-[2.5rem] shadow-[0_20px_50px_rgba(0,0,0,0.4)];
+    background-image: radial-gradient(circle at top left, rgba(255, 255, 255, 0.2) 0%, transparent 40%);
   }
 
   .glass-input {

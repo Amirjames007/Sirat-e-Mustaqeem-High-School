@@ -197,19 +197,91 @@ async function startServer() {
 
     const students = db.prepare("SELECT id, name, class_name, monthly_fee FROM users WHERE role = 'student'").all() as any[];
     
+    const settings = db.prepare("SELECT * FROM settings").all() as any[];
+    const settingsMap = settings.reduce((acc, s) => ({ ...acc, [s.key]: s.value }), {});
+
     const result = students.map(student => {
       const feePaid = db.prepare("SELECT SUM(amount) as total FROM transactions WHERE user_id = ? AND type = 'fee' AND date LIKE ?").get(student.id, `${currentMonth}%`) as any;
+      const paperFundPaid = db.prepare("SELECT SUM(amount) as total FROM transactions WHERE user_id = ? AND type = 'paper_fund'").get(student.id) as any;
+      
+      // Calculate expected paper fund for this student
+      let expectedPF = parseFloat(settingsMap.paper_fund_amount_general || '50');
+      if (['9th', '10th'].includes(student.class_name)) expectedPF = parseFloat(settingsMap.paper_fund_amount_9_10 || '100');
+      else if (['6th', '7th', '8th'].includes(student.class_name)) expectedPF = parseFloat(settingsMap.paper_fund_amount_6_8 || '80');
+      else if (['2nd', '3rd', '4th', '5th'].includes(student.class_name)) expectedPF = parseFloat(settingsMap.paper_fund_amount_2_5 || '60');
+
       return {
         id: student.id,
         name: student.name,
         className: student.class_name,
         monthlyFee: student.monthly_fee,
         paidThisMonth: feePaid.total || 0,
-        status: (feePaid.total || 0) >= student.monthly_fee ? 'Paid' : 'Unpaid'
+        feeStatus: (feePaid.total || 0) >= student.monthly_fee ? 'Paid' : 'Unpaid',
+        paperFundPaid: paperFundPaid.total || 0,
+        expectedPaperFund: expectedPF,
+        paperFundStatus: (paperFundPaid.total || 0) >= expectedPF ? 'Paid' : 'Unpaid'
       };
     });
 
     res.json(result);
+  });
+
+  // Salaries Status
+  app.get("/api/salaries-status", authenticate, (req: any, res: any) => {
+    if (req.user.role !== "principal") return res.status(403).json({ error: "Forbidden" });
+    
+    const today = new Date().toISOString().split("T")[0];
+    const currentMonth = today.slice(0, 7);
+
+    const staff = db.prepare("SELECT id, name, role, fixed_salary FROM users WHERE role IN ('teacher', 'gate_keeper', 'cleaner')").all() as any[];
+    
+    const result = staff.map(member => {
+      const salaryPaid = db.prepare("SELECT SUM(amount) as total FROM transactions WHERE user_id = ? AND type = 'salary' AND date LIKE ?").get(member.id, `${currentMonth}%`) as any;
+      return {
+        id: member.id,
+        name: member.name,
+        role: member.role,
+        fixedSalary: member.fixed_salary,
+        paidThisMonth: salaryPaid.total || 0,
+        status: (salaryPaid.total || 0) >= member.fixed_salary ? 'Paid' : 'Unpaid'
+      };
+    });
+
+    res.json(result);
+  });
+
+  // User Profile (for student/staff dashboard)
+  app.get("/api/user/profile", authenticate, (req: any, res: any) => {
+    const user = db.prepare("SELECT id, role, name, class_name, qr_code, monthly_fee, fixed_salary FROM users WHERE id = ?").get(req.user.id) as any;
+    if (!user) return res.status(404).json({ error: "User not found" });
+
+    const today = new Date().toISOString().split("T")[0];
+    const currentMonth = today.slice(0, 7);
+
+    const attendanceToday = db.prepare("SELECT status FROM attendance WHERE user_id = ? AND date = ?").get(user.id, today) as any;
+    const totalAttendance = db.prepare("SELECT COUNT(*) as count FROM attendance WHERE user_id = ? AND status = 'present'").get(user.id) as any;
+    
+    const feePaid = db.prepare("SELECT SUM(amount) as total FROM transactions WHERE user_id = ? AND type = 'fee' AND date LIKE ?").get(user.id, `${currentMonth}%`) as any;
+    const salaryPaid = db.prepare("SELECT SUM(amount) as total FROM transactions WHERE user_id = ? AND type = 'salary' AND date LIKE ?").get(user.id, `${currentMonth}%`) as any;
+    const paperFundPaid = db.prepare("SELECT SUM(amount) as total FROM transactions WHERE user_id = ? AND type = 'paper_fund'").get(user.id) as any;
+
+    res.json({
+      ...user,
+      attendanceToday: attendanceToday ? attendanceToday.status : 'Not Marked',
+      totalAttendance: totalAttendance.count,
+      feePaidThisMonth: feePaid.total || 0,
+      salaryPaidThisMonth: salaryPaid.total || 0,
+      paperFundPaid: paperFundPaid.total || 0
+    });
+  });
+
+  // User Transactions History
+  app.get("/api/users/:id/transactions", authenticate, (req: any, res: any) => {
+    if (req.user.role !== "principal" && req.user.id !== parseInt(req.params.id)) {
+      return res.status(403).json({ error: "Forbidden" });
+    }
+    const transactions = db.prepare("SELECT * FROM transactions WHERE user_id = ? ORDER BY date DESC").all(req.params.id);
+    res.json(transactions);
   });
 
   // Users
@@ -230,13 +302,22 @@ async function startServer() {
     const feePaid = db.prepare("SELECT SUM(amount) as total FROM transactions WHERE user_id = ? AND type = 'fee' AND date LIKE ?").get(user.id, `${currentMonth}%`) as any;
     const salaryPaid = db.prepare("SELECT SUM(amount) as total FROM transactions WHERE user_id = ? AND type = 'salary' AND date LIKE ?").get(user.id, `${currentMonth}%`) as any;
     const paperFundPaid = db.prepare("SELECT SUM(amount) as total FROM transactions WHERE user_id = ? AND type = 'paper_fund'").get(user.id) as any;
+    
+    // Calculate expected paper fund for this student
+    const settings = db.prepare("SELECT * FROM settings").all() as any[];
+    const settingsMap = settings.reduce((acc, s) => ({ ...acc, [s.key]: s.value }), {});
+    let expectedPF = parseFloat(settingsMap.paper_fund_amount_general || '50');
+    if (['9th', '10th'].includes(user.class_name)) expectedPF = parseFloat(settingsMap.paper_fund_amount_9_10 || '100');
+    else if (['6th', '7th', '8th'].includes(user.class_name)) expectedPF = parseFloat(settingsMap.paper_fund_amount_6_8 || '80');
+    else if (['2nd', '3rd', '4th', '5th'].includes(user.class_name)) expectedPF = parseFloat(settingsMap.paper_fund_amount_2_5 || '60');
 
     res.json({
       ...user,
       attendanceToday: attendance ? attendance.status : 'Not Marked',
       feePaidThisMonth: feePaid.total || 0,
       salaryPaidThisMonth: salaryPaid.total || 0,
-      paperFundPaid: paperFundPaid.total || 0
+      paperFundPaid: paperFundPaid.total || 0,
+      expectedPaperFund: expectedPF
     });
   });
 
@@ -331,6 +412,13 @@ async function startServer() {
 
     const { user_id, amount, principal_pin } = req.body;
     
+    const settings = db.prepare("SELECT * FROM settings").all() as any[];
+    const settingsMap = settings.reduce((acc, s) => ({ ...acc, [s.key]: s.value }), {});
+
+    if (settingsMap.paper_fund === 'false') {
+      return res.status(400).json({ error: "Paper fund collection is currently disabled." });
+    }
+
     const storedPrincipalPin = db.prepare("SELECT value FROM settings WHERE key = 'principal_pin'").get() as any;
     if (storedPrincipalPin.value !== principal_pin) {
       return res.status(401).json({ error: "Invalid Principal PIN" });
